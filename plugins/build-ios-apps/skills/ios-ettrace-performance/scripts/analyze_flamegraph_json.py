@@ -145,6 +145,7 @@ def collect_frame_weights(
     node: dict[str, Any],
     self_weights: dict[str, float],
     inclusive_weights: dict[str, float],
+    ancestor_names: set[str] | None = None,
 ) -> tuple[float, float]:
     """Aggregate self and active-inclusive weights from one flamegraph subtree."""
     name = display_name(node)
@@ -153,14 +154,26 @@ def collect_frame_weights(
     child_weight = 0.0
     child_active_weight = 0.0
 
+    # A recursive call is already included in the outer frame's duration.
+    # Track only this path so separate calls still contribute independently.
+    if ancestor_names is None:
+        ancestor_names = set()
+    first_on_stack = name not in ancestor_names
+    if first_on_stack:
+        ancestor_names.add(name)
+
     for child in children:
         total_child_weight, active_child_weight = collect_frame_weights(
             child,
             self_weights,
             inclusive_weights,
+            ancestor_names,
         )
         child_weight += total_child_weight
         child_active_weight += active_child_weight
+
+    if first_on_stack:
+        ancestor_names.remove(name)
 
     active_weight = child_active_weight
 
@@ -173,7 +186,8 @@ def collect_frame_weights(
 
         if not is_unattributed(name) and not is_idle(name):
             active_weight += self_weight
-            inclusive_weights[name] += active_weight
+            if first_on_stack:
+                inclusive_weights[name] += active_weight
 
     return weight, active_weight
 
